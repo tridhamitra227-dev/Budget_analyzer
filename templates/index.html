@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Budget Analyzer Engine</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+  <!-- ====== HEADER ====== -->
+  <header>
+    <div class="header-inner">
+      <div class="logo">💰 Budget Analyzer Engine</div>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ====== INPUT MODULE: SMS / Email / Log ====== -->
+    <section class="card input-card">
+      <h2>📩 Data Input — SMS / Email / Log</h2>
+      <p class="hint">Paste a bank SMS, email alert, or log message below. Example:<br>
+        <em>"Debit of Rs. 450 at Swiggy on 14/04/2026 via UPI"</em>
+      </p>
+      <div class="input-row">
+        <textarea id="msgInput" placeholder="Enter SMS / email / log message here..." rows="3"></textarea>
+        <button id="submitBtn" onclick="processMessage()">Analyze →</button>
+      </div>
+      <div id="errorBox" class="error-box hidden"></div>
+    </section>
+
+    <!-- ====== REGEX EXTRACTION RESULT ====== -->
+    <section class="card hidden" id="extractedCard">
+      <h2>🔍 Regex Processing Engine — Extracted Data</h2>
+      <div class="extracted-grid">
+        <div class="field-box">
+          <span class="field-label">Amount (₹)</span>
+          <span class="field-value" id="extAmount">—</span>
+        </div>
+        <div class="field-box">
+          <span class="field-label">Date</span>
+          <span class="field-value" id="extDate">—</span>
+        </div>
+        <div class="field-box">
+          <span class="field-label">Merchant</span>
+          <span class="field-value" id="extMerchant">—</span>
+        </div>
+        <div class="field-box">
+          <span class="field-label">Category</span>
+          <span class="field-value category-badge" id="extCategory">—</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====== BUDGET STATUS ====== -->
+    <section class="card">
+      <h2>📊 Budget Analyzer Engine</h2>
+
+      <!-- Overall -->
+      <div class="status-banner {{ 'status-' + analysis.status.lower() }}">
+        <span class="status-dot"></span>
+        <strong>{{ analysis.status }}</strong> — {{ analysis.status_msg }}
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Monthly Income</div>
+          <div class="stat-value">₹{{ "{:,.0f}".format(analysis.total_income) }}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Total Spent</div>
+          <div class="stat-value">₹{{ "{:,.0f}".format(analysis.total_spent) }}</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Remaining Balance</div>
+          <div class="stat-value {% if analysis.remaining < 0 %}negative{% endif %}">
+            ₹{{ "{:,.0f}".format(analysis.remaining) }}
+          </div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Budget Used</div>
+          <div class="stat-value">{{ analysis.pct_used }}%</div>
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="progress-wrap">
+        <div class="progress-bar {{ 'bar-' + analysis.status.lower() }}"
+          style="width: {{ [analysis.pct_used, 100]|min }}%">
+          {{ analysis.pct_used }}%
+        </div>
+      </div>
+
+      <!-- Category Breakdown -->
+      <h3>Category-wise Budget Check</h3>
+      <div class="cat-grid">
+        {% for cat, pct in analysis.cat_percent.items() %}
+        <div class="cat-card">
+          <div class="cat-icon">
+            {% if cat == 'food' %}🍔
+            {% elif cat == 'transport' %}🚗
+            {% elif cat == 'bills' %}🧾
+            {% else %}🛍️{% endif %}
+          </div>
+          <div class="cat-name">{{ cat.title() }}</div>
+          <div class="cat-amount">₹{{ "{:,.0f}".format(analysis.cat_totals[cat]) }}</div>
+          <div class="cat-pct">{{ pct }}% of budget</div>
+          <div class="mini-bar">
+            <div class="mini-fill" style="width:{{ [pct,100]|min }}%"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Priority Section -->
+      <h3>Priority Fulfillment Check</h3>
+      <div class="priority-grid">
+        <div class="priority-box high">
+          <span>🔴 High Priority (Needs)</span>
+          <strong>₹{{ "{:,.0f}".format(analysis.priority_totals.High) }}</strong>
+        </div>
+        <div class="priority-box medium">
+          <span>🟡 Medium Priority</span>
+          <strong>₹{{ "{:,.0f}".format(analysis.priority_totals.Medium) }}</strong>
+        </div>
+        <div class="priority-box low">
+          <span>🟢 Low Priority (Wants)</span>
+          <strong>₹{{ "{:,.0f}".format(analysis.priority_totals.Low) }}</strong>
+        </div>
+      </div>
+
+      <!-- Daily Pool -->
+      <div class="pool-box {{ 'pool-safe' if analysis.daily_pool_safe else 'pool-warn' }}">
+        🥗 Daily Essentials Pool (Food + Groceries):
+        <strong>₹{{ "{:,.0f}".format(analysis.daily_essentials) }}</strong>
+        — {% if analysis.daily_pool_safe %}Must-fund essentials protected ✅{% else %}⚠️ Daily budget may be at risk{%
+        endif %}
+      </div>
+    </section>
+
+    <!-- ====== AI RECOMMENDATIONS ====== -->
+    <section class="card">
+      <h2>🤖 AI Recommendation System</h2>
+      <ul class="tips-list">
+        {% for tip in tips %}
+        <li>💡 {{ tip }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <!-- ====== TRANSACTION TABLE ====== -->
+    <section class="card">
+      <h2>📋 Transaction History</h2>
+      {% if transactions %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Date</th>
+              <th>Merchant</th>
+              <th>Category</th>
+              <th>Amount (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in transactions %}
+            <tr>
+              <td class="txn-id">{{ loop.index }}</td>
+              <td>{{ t.date }}</td>
+              <td>{{ t.merchant }}</td>
+              <td><span class="badge badge-{{ t.category }}">{{ t.category }}</span></td>
+              <td>₹{{ "{:,.2f}".format(t.amount) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="empty-msg">No transactions yet. Submit a message above to get started!</p>
+      {% endif %}
+    </section>
+
+  </main>
+
+  <footer>
+    <p>Budget Analyzer Engine &nbsp;|&nbsp; Built with Python Flask + MongoDB &nbsp;|&nbsp; Academic Project</p>
+  </footer>
+
+  <!-- ====== JAVASCRIPT ====== -->
+  <script>
+    async function processMessage() {
+      const msg = document.getElementById('msgInput').value.trim();
+      const btn = document.getElementById('submitBtn');
+      const errorBox = document.getElementById('errorBox');
+      const extractedCard = document.getElementById('extractedCard');
+
+      errorBox.classList.add('hidden');
+      errorBox.textContent = '';
+
+      if (!msg) {
+        errorBox.textContent = 'Please enter a message first.';
+        errorBox.classList.remove('hidden');
+        return;
+      }
+
+      btn.textContent = 'Processing...';
+      btn.disabled = true;
+
+      const formData = new FormData();
+      formData.append('message', msg);
+
+      try {
+        const resp = await fetch('/process', { method: 'POST', body: formData });
+        const data = await resp.json();
+
+        if (data.error) {
+          errorBox.textContent = '⚠️ ' + data.error;
+          errorBox.classList.remove('hidden');
+        } else {
+          // Show extracted fields
+          const ext = data.extracted;
+          const cln = data.cleaned;
+          document.getElementById('extAmount').textContent = ext.amount ? '₹' + ext.amount : '—';
+          document.getElementById('extDate').textContent = cln.date || '—';
+          document.getElementById('extMerchant').textContent = ext.merchant || '—';
+          const catEl = document.getElementById('extCategory');
+          catEl.textContent = cln.category || '—';
+          catEl.className = 'field-value category-badge badge-' + (cln.category || '');
+          extractedCard.classList.remove('hidden');
+
+          // Reload page after short delay to show updated dashboard
+          setTimeout(() => location.reload(), 1200);
+        }
+      } catch (e) {
+        errorBox.textContent = 'Network error. Make sure Flask is running.';
+        errorBox.classList.remove('hidden');
+      }
+
+      btn.textContent = 'Analyze →';
+      btn.disabled = false;
+    }
+
+    // Allow Enter key to submit
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('msgInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); processMessage(); }
+      });
+    });
+  </script>
+
+</body>
+
+</html>
